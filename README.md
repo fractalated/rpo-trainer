@@ -30,6 +30,10 @@ the station and you rise and fall behind; drop lower and you drift ahead.
 | [ / ] | Time warp |
 | R | Restart |
 
+**Phones and tablets:** on a touch screen, on-screen buttons replace the keys: ⟲ ⟳ to rotate, hold THRUST,
+▶/⏸ to start or pause. Tap to set a waypoint, tap the station to clear it, and pinch to zoom. On a phone the
+guidance floats over the view, and ☰ opens the settings and info.
+
 ## Running locally
 
 It's a single self-contained file: open `index.html` in any browser.
