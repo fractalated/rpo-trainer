@@ -155,6 +155,7 @@
     <label><input type="checkbox" id="showGuide" checked><span class="sw" style="background:var(--guide)"></span>Guidance arrow + planned path</label>
     <label><input type="checkbox" id="showCoast" checked><span class="sw" style="background:var(--coast)"></span>Coast path (if you do nothing)</label>
     <label><input type="checkbox" id="showPreview" checked><span class="sw" style="background:var(--preview)"></span>Burn preview (0.1 m/s where you point)</label>
+    <label><input type="checkbox" id="showTiming" checked><span class="sw" style="background:#fff"></span>Orbit timing (path ticks + orbit dial)</label>
     <label><input type="checkbox" id="showVel"><span class="sw" style="background:var(--ship)"></span>Velocity vector</label>
 
     <h2>Controls</h2>
@@ -189,6 +190,8 @@
       <p><b>Push up, loop back.</b> A radial burn makes a loop that returns near your start point one orbit later. This is the safest kind of manoeuvre.</p>
       <p><b>The V-bar is a parking spot.</b> Anywhere straight ahead of or behind the station, you can sit still for free. Anywhere else costs fuel to hold position.</p>
       <p>Watch the purple burn preview while you rotate. It shows what a small push in that direction would do.</p>
+      <p><b>Orbit timing.</b> Dots on the green and orange paths mark every ⅛ orbit from now (about 11.6 min). The labelled dots are at ¼, ½ and ¾. The coast path's loops repeat once per orbit.</p>
+      <p><b>The orbit dial</b> shows the station going round the Earth, drawn to scale. Low orbit really does hug the planet. The green arc is your planned transfer, with the same ⅛ dots. The dark band is Earth's shadow: about 39% of every orbit is night. When the station is at the top of the dial, the dial's directions match the main view.</p>
     </div>
 
     <h2>Physics</h2>
@@ -211,6 +214,9 @@ const T_FINAL = 150;              // s: final-approach time constant
 const CAPTURE_R = 5, CAPTURE_V = 0.05, DOCK_HOLD = 60;
 const PREVIEW_DV = 0.1;           // m/s nudge for the burn preview
 const WARPS = [1, 5, 10, 30, 60, 120];
+const EARTH_RATIO = 6371 / 6791;  // Earth radius / orbit radius (ISS altitude ~420 km)
+const PHASE0 = 150 * Math.PI / 180; // station's starting angle on the dial (sun is to the left)
+const QUARTER_LABELS = { 2: '¼', 4: '½', 6: '¾' };
 
 // ---------- DOM ----------
 const $ = id => document.getElementById(id);
@@ -221,7 +227,7 @@ const ui = {
   tgo: $('rTgo'), fuel: $('rFuel'), time: $('rTime'),
   scenario: $('scenario'), restart: $('restart'), practice: $('practice'),
   tTransfer: $('tTransfer'), tLabel: $('tLabel'), warp: $('warp'),
-  showGuide: $('showGuide'), showCoast: $('showCoast'), showPreview: $('showPreview'), showVel: $('showVel'),
+  showGuide: $('showGuide'), showCoast: $('showCoast'), showPreview: $('showPreview'), showVel: $('showVel'), showTiming: $('showTiming'), topBtns: $('topBtns'),
   overlay: $('overlay'), ovBig: $('ovBig'), ovSmall: $('ovSmall'),
   view: $('view'), panel: $('panel'), callout: $('callout'), mini: $('mini'),
   btnPause: $('btnPause'), btnMenu: $('btnMenu'), closePanel: $('closePanel'),
@@ -491,6 +497,98 @@ function drawShip() {
   ctx.restore();
 }
 
+// Dots every 1/8 orbit along a coast from (x,y,vx,vy), up to time T; quarter marks are labelled
+function drawOrbitTicks(x, y, vx, vy, T, color) {
+  ctx.font = '12px system-ui, sans-serif';
+  for (let k = 1; k * ORBIT / 8 < T - 1; k++) {
+    const p = propagate(x, y, vx, vy, k * ORBIT / 8);
+    const px = sx(p.x), py = sy(p.y);
+    ctx.fillStyle = '#0b0f14';
+    ctx.beginPath(); ctx.arc(px, py, k % 2 ? 3.5 : 5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath(); ctx.arc(px, py, k % 2 ? 2.2 : 3.5, 0, Math.PI * 2); ctx.fill();
+    if (QUARTER_LABELS[k]) ctx.fillText(QUARTER_LABELS[k], px + 6, py - 6);
+  }
+}
+
+// Station's angle on the dial (maths convention, y up). It moves clockwise, so at the top
+// of the dial it travels to the right, matching the main view.
+const phaseAt = t => PHASE0 - N * t;
+// Night when on the far side from the sun (sun to the left) and inside Earth's shadow
+function inShadow(phi) { return Math.cos(phi) > 0 && Math.abs(Math.sin(phi)) < EARTH_RATIO; }
+function timeToLightChange(t) {
+  const now = inShadow(phaseAt(t));
+  for (let dt = 5; dt <= ORBIT; dt += 5) if (inShadow(phaseAt(t + dt)) !== now) return dt;
+  return ORBIT;
+}
+
+function drawDial(g) {
+  const R = compact ? 40 : 52;
+  let cx, cy;
+  const tb = ui.topBtns;
+  if (tb.offsetParent && compact && W < 600) {           // phone portrait: below the buttons
+    cx = W - 14 - R; cy = tb.offsetTop + tb.offsetHeight + 14 + R;
+  } else if (tb.offsetParent) {                           // to the left of the buttons
+    cx = tb.offsetLeft - 16 - R; cy = tb.offsetTop + R + 4;
+  } else {                                                // desktop: top-right corner
+    cx = W - 24 - R; cy = 30 + R;
+  }
+  const er = R * EARTH_RATIO, shadowA = Math.asin(EARTH_RATIO);
+  const phi = phaseAt(s.t);
+  const pt = a => [cx + R * Math.cos(a), cy - R * Math.sin(a)];
+
+  ctx.save();
+  // backdrop
+  ctx.fillStyle = 'rgba(11,15,20,.78)';
+  ctx.beginPath(); ctx.arc(cx, cy, R + 12, 0, Math.PI * 2); ctx.fill();
+  // Earth, with its night half
+  ctx.fillStyle = '#24527f';
+  ctx.beginPath(); ctx.arc(cx, cy, er, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,.6)';
+  ctx.beginPath(); ctx.arc(cx, cy, er, -Math.PI / 2, Math.PI / 2); ctx.fill();
+  // orbit ring, with the shadowed stretch dark
+  ctx.lineWidth = 2; ctx.strokeStyle = '#8696a8';
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 3; ctx.strokeStyle = '#5a6fb5';          // Earth's shadow: outer band, so the green arc can't hide it
+  ctx.beginPath(); ctx.arc(cx, cy, R + 6, -shadowA, shadowA); ctx.stroke();
+  ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#8fb3ff'; ctx.fillText('night', cx + er * 0.48, cy + 3);
+  ctx.fillStyle = '#cfe0ff'; ctx.fillText('day', cx - er * 0.48, cy + 3);
+  // sun direction
+  ctx.fillStyle = '#ffe066'; ctx.font = '13px system-ui, sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('☀', cx - R - 18, cy + 5);   // sunlight comes from the left
+
+  // planned transfer arc, with the same 1/8-orbit dots as the path
+  if (ui.showGuide.checked && !g.final && !ended) {
+    const sweep = N * g.tgo;
+    ctx.lineWidth = 4; ctx.strokeStyle = '#4cf08a';
+    ctx.beginPath(); ctx.arc(cx, cy, R, -phi, -phi + sweep, false); ctx.stroke();
+    ctx.fillStyle = '#4cf08a';
+    for (let k = 1; k * ORBIT / 8 < g.tgo - 1; k++) {
+      const [x, y] = pt(phi - k * Math.PI / 4);
+      ctx.beginPath(); ctx.arc(x, y, k % 2 ? 2 : 3, 0, Math.PI * 2); ctx.fill();
+    }
+    const [ax, ay] = pt(phi - sweep);
+    ctx.strokeStyle = '#4cf08a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(ax, ay, 4.5, 0, Math.PI * 2); ctx.stroke();
+  }
+  // station (and you) now
+  const [stx, sty] = pt(phi);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(stx - 4, sty - 4, 8, 8);
+
+  // caption
+  const night = inShadow(phi), dtLight = timeToLightChange(s.t);
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.fillStyle = night ? '#8fb3ff' : '#ffe066';
+  const cap1 = `${night ? 'Night' : 'Day'} · ${night ? 'sunrise' : 'sunset'} in ${Math.round(dtLight / 60)} min`;
+  const capX = Math.min(cx, W - 8 - ctx.measureText(cap1).width / 2);   // keep the caption on screen
+  ctx.fillText(cap1, capX, cy + R + 26);
+  ctx.fillStyle = '#6b7c8f';
+  ctx.fillText(`1 orbit = ${(ORBIT / 60).toFixed(1)} min`, capX, cy + R + 40);
+  ctx.restore();
+}
+
 function draw(g) {
   ctx.clearRect(0, 0, W, H);
   drawGrid();
@@ -507,10 +605,7 @@ function draw(g) {
   if (ui.showCoast.checked) {
     const pts = samplePath(s.x, s.y, s.vx, s.vy, ORBIT, 240);
     drawPath(pts, '#ffb347aa', [6, 5]);
-    for (let k = 1; k <= 3; k++) {         // tick marks every quarter orbit
-      const p = pts[60 * k];
-      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), 3, 0, Math.PI * 2); ctx.fill();
-    }
+    if (ui.showTiming.checked) drawOrbitTicks(s.x, s.y, s.vx, s.vy, ORBIT, '#ffb347');
   }
 
   // Burn preview: a small push in the direction the nose points
@@ -534,6 +629,11 @@ function draw(g) {
   if (ui.showGuide.checked && !ended) {
     const T = Math.max(g.tgo, T_FINAL);
     drawPath(samplePath(s.x, s.y, g.vreq.vx, g.vreq.vy, T, 120), '#4cf08acc', [], 1.5);
+    if (ui.showTiming.checked && !g.final) {
+      drawOrbitTicks(s.x, s.y, g.vreq.vx, g.vreq.vy, T, '#4cf08a');
+      ctx.fillStyle = '#4cf08a'; ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(`arrive · ${(T / ORBIT).toFixed(2)} orbit`, sx(g.tgt.x) + 10, sy(g.tgt.y) + 22);
+    }
 
     if (!g.coasting && g.mag > 0.005) {
       const L = Math.min(190, 34 + 70 * Math.sqrt(g.mag / 0.1));
@@ -562,6 +662,7 @@ function draw(g) {
   }
 
   drawShip();
+  if (ui.showTiming.checked) drawDial(g);
 
   // Scale + time warp in the corner
   ctx.fillStyle = '#6b7c8f'; ctx.font = '12px system-ui, sans-serif';
@@ -587,7 +688,7 @@ function updatePanel(g) {
   ui.close.textContent = (closing >= 0 ? '' : '−') + Math.abs(closing).toFixed(3) + ' m/s' + (closing < 0 ? ' (opening)' : '');
   ui.vel.textContent = `${s.vx.toFixed(3)}, ${s.vy.toFixed(3)} m/s`;
   ui.head.textContent = `${s.h.toFixed(0)}° (${headingName(s.h)})`;
-  ui.tgo.textContent = g.final ? '—' : fmtTime(g.tgo);
+  ui.tgo.textContent = g.final ? '—' : `${fmtTime(g.tgo)} (${(g.tgo / ORBIT).toFixed(2)} orbit)`;
   ui.fuel.textContent = ui.practice.checked ? `${s.dvUsed.toFixed(2)} m/s (practice)` : `${s.dvUsed.toFixed(2)} / ${DV_BUDGET} m/s`;
   ui.time.textContent = fmtTime(s.t);
   ui.mini.textContent = `${ui.range.textContent} · closing ${closing.toFixed(2)} m/s · Δv ${s.dvUsed.toFixed(2)}${ui.practice.checked ? '' : '/' + DV_BUDGET} · ${warp}×${paused && !ended ? ' · paused' : ''}`;

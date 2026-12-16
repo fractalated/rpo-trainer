@@ -14,6 +14,8 @@ the station and you rise and fall behind; drop lower and you drift ahead.
   then tells you which way to rotate, how long to thrust, and when to coast.
 - **Coast path** – where you'll drift over the next orbit if you do nothing.
 - **Burn preview** – where a small push in the direction you're pointing would send you.
+- **Orbit timing** – dots every ⅛ orbit along the planned and coast paths, and an orbit dial showing the
+  station circling a to-scale Earth, the planned transfer as an arc, and the day/night sides with time to the next sunset or sunrise.
 - **Waypoints** – click to set a hold point and see which positions are free to hold (the V-bar) and which aren't.
 - Several starting scenarios, adjustable time warp, and a practice mode with unlimited Δv.
 
