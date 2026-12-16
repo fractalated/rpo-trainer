@@ -203,6 +203,13 @@
     <h2>Guidance</h2>
     <label>Transfer time: <b id="tLabel"></b></label>
     <input type="range" id="tTransfer" min="0.10" max="0.70" step="0.05" value="0.25">
+    <div class="row"><span>Thrust strength</span>
+      <select id="thrustSet">
+        <option value="gentle">Gentle (0.05 m/s per second)</option>
+        <option value="normal" selected>Normal (0.1 m/s per second)</option>
+        <option value="strong">Strong (0.25 m/s per second)</option>
+      </select>
+    </div>
     <div class="row"><span>Time warp</span>
       <select id="warp">
         <option value="1">1×</option><option value="5">5×</option><option value="10">10×</option>
@@ -266,8 +273,11 @@
 // ---------- Constants ----------
 const ORBIT = 5562;               // s, ISS-like orbital period
 const N = 2 * Math.PI / ORBIT;    // rad/s, mean motion
-const THRUST = 0.02;              // m/s^2 (sim time)
-const TURN_RATE = 150;            // deg per real second
+// Thrust is a fixed rate of velocity change per REAL second, whatever the time warp,
+// so a burn feels the same at 10x and 120x.
+const THRUST_RATES = { gentle: 0.05, normal: 0.1, strong: 0.25 };   // m/s per real second
+// Turning starts slowly (taps make fine adjustments) and speeds up the longer you hold.
+const TURN_MIN = 20, TURN_MAX = 100, TURN_RAMP = 1.0;               // deg/s, deg/s, seconds to full speed
 const DV_BUDGET = 10;             // m/s
 const T_FINAL = 150;              // s: final-approach time constant
 const CAPTURE_R = 5, CAPTURE_V = 0.05, DOCK_HOLD = 60;
@@ -286,7 +296,7 @@ const ui = {
   tgo: $('rTgo'), fuel: $('rFuel'), time: $('rTime'),
   scenario: $('scenario'), restart: $('restart'), practice: $('practice'),
   tTransfer: $('tTransfer'), tLabel: $('tLabel'), warp: $('warp'),
-  showGuide: $('showGuide'), showCoast: $('showCoast'), showPreview: $('showPreview'), showVel: $('showVel'), showTiming: $('showTiming'), topBtns: $('topBtns'),
+  showGuide: $('showGuide'), showCoast: $('showCoast'), showPreview: $('showPreview'), showVel: $('showVel'), showTiming: $('showTiming'), thrustSet: $('thrustSet'), topBtns: $('topBtns'),
   overlay: $('overlay'), ovBig: $('ovBig'), ovSmall: $('ovSmall'),
   view: $('view'), panel: $('panel'), callout: $('callout'), mini: $('mini'),
   btnPause: $('btnPause'), btnMenu: $('btnMenu'), closePanel: $('closePanel'),
@@ -311,9 +321,10 @@ for (const s of SCENARIOS) ui.scenario.add(new Option(s.name, s.id));
 // ---------- State ----------
 let s, waypoint = null, arrivalTime = 0, trail = [], trailClock = 0;
 let paused = true, ended = null, dockTimer = 0, coasting = false, replanNote = 0;
-let scale = 1, W = 0, H = 0, last = 0, warp = 30;
+let scale = 1, W = 0, H = 0, last = 0, warp = 30, turnHeld = 0;
 const keys = {};
 
+function thrustRate() { return THRUST_RATES[ui.thrustSet.value] || 0.1; }
 function transferTime() { return parseFloat(ui.tTransfer.value) * ORBIT; }
 
 function resetWith(st) {
@@ -380,12 +391,13 @@ function step(simDt) {
   const canBurn = ui.practice.checked || s.dvUsed < DV_BUDGET;
   s.thrusting = keys.thrust && canBurn;
   const rad = s.h * Math.PI / 180;
-  const tx = s.thrusting ? THRUST * Math.cos(rad) : 0;
-  const ty = s.thrusting ? THRUST * Math.sin(rad) : 0;
+  const accel = thrustRate() / warp;          // m/s^2 in sim time
+  const tx = s.thrusting ? accel * Math.cos(rad) : 0;
+  const ty = s.thrusting ? accel * Math.sin(rad) : 0;
   for (let i = 0; i < n; i++) {
     rk4(h, tx, ty);
     if (s.thrusting) {
-      s.dvUsed += THRUST * h;
+      s.dvUsed += accel * h;
       if (tut) { tut.burn.x += tx * h; tut.burn.y += ty * h; }   // what this lesson's burn has done
     }
     s.t += h;
@@ -433,7 +445,7 @@ function guidance() {
     cls = 'rotate';
     detail = `Hold ${err > 0 ? K.ccw : K.cw} to point along the green arrow. Then burn ${mag.toFixed(2)} m/s (${describe(dvx, dvy)}).`;
   } else {
-    const burnReal = mag / THRUST / warp;
+    const burnReal = mag / thrustRate();
     instr = 'THRUST'; cls = 'thrust';
     detail = `Hold ${K.thrust} about ${burnReal < 0.15 ? 'a tap' : burnReal.toFixed(1) + ' s'}: ${mag.toFixed(2)} m/s ${describe(dvx, dvy)}.`;
   }
@@ -788,8 +800,11 @@ function hideOverlay() { ui.overlay.classList.add('hidden'); }
 function frame(ts) {
   const dtReal = Math.min(0.05, last ? (ts - last) / 1000 : 0); last = ts;
   if (!paused && !ended) {
-    if (keys.left)  s.h += TURN_RATE * dtReal;
-    if (keys.right) s.h -= TURN_RATE * dtReal;
+    const turn = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+    if (turn) {
+      turnHeld += dtReal;
+      s.h += turn * (TURN_MIN + (TURN_MAX - TURN_MIN) * Math.min(1, turnHeld / TURN_RAMP)) * dtReal;
+    } else turnHeld = 0;
     s.h = ((s.h % 360) + 360) % 360;
     const simDt = dtReal * warp;
     step(simDt);
@@ -926,6 +941,7 @@ window.addEventListener('touchstart', () => {
 ui.restart.addEventListener('click', () => { if (tut) exitTutorial(); else restart(); ui.restart.blur(); });
 ui.scenario.addEventListener('change', () => { if (tut) exitTutorial(); else restart(); ui.scenario.blur(); });
 ui.warp.addEventListener('change', () => { warp = parseInt(ui.warp.value, 10); ui.warp.blur(); });
+ui.thrustSet.addEventListener('change', () => ui.thrustSet.blur());
 ui.tTransfer.addEventListener('input', () => { updateTLabel(); replan(); if (tut) tut.tried.add(ui.tTransfer.value); });
 function updateTLabel() {
   const f = parseFloat(ui.tTransfer.value);
@@ -975,7 +991,7 @@ const LESSONS = [
     intro: () => `<p>You're back in free parking, 300 m behind. Your nose points straight at the station, so the obvious move is to thrust toward it.</p>
       <p>The <span style="color:var(--preview)">purple dotted line</span> shows where a small push in the direction you're pointing would take you.</p>`,
     predict: 'Look at the purple line before you thrust. Is that what you expected?',
-    task: () => `Press <b>Start</b>, then tap ${kThrust()} for a short burn of about 0.1 m/s toward the station.`,
+    task: () => `Press <b>Start</b>, then hold ${kThrust()} for about a second, until <i>Burned so far</i> reads about 0.1 m/s.`,
     watchText: 'Time is sped up to 60×. Watch for half an orbit:',
     watchProgress: () => (s.t - tut.watchT0) / (0.5 * ORBIT),
     explain: `<p><b>You went up, and fell further behind.</b> Speeding up raised your orbit, and higher orbits are slower. After a full orbit you'd be back at the same height, but about 1.7 km further behind for every 0.1 m/s you burned.</p>
@@ -988,7 +1004,7 @@ const LESSONS = [
     burn: { dir: [-1, 0] },
     intro: () => `<p>The station is 600 m ahead. If speeding up makes you fall back, what happens if you do the opposite?</p>`,
     predict: 'If you burn backward, away from the station, where will you go?',
-    task: () => `Press <b>Start</b>. Turn around with ${kTurn()} until you point away from the station, and watch the purple line change as you turn. Then tap ${kThrust()} for about 0.1 m/s.`,
+    task: () => `Press <b>Start</b>. Turn around with ${kTurn()} (tap them for small nudges, hold for big turns) until you point away from the station, and watch the purple line change as you turn. Then hold ${kThrust()} for about a second (0.1 m/s).`,
     watchText: 'Time is sped up to 60×. Watch until you reach the station:',
     watchProgress: () => (s.x - tut.watchX0) / (0 - tut.watchX0),
     explain: `<p><b>Braking dropped you into a lower, faster orbit, and you caught up.</b> In orbit, to chase something you slow down, and to back away you speed up.</p>
@@ -1002,7 +1018,7 @@ const LESSONS = [
     intro: () => `<p>Now try a burn straight up, away from Earth. You're already pointing up. Look at the purple line: it's a loop.</p>
       <p>The dots along the paths mark every ⅛ of an orbit, about 12 minutes each. The dial in the corner shows the station going round the Earth.</p>`,
     predict: 'Where do you think you\'ll be after one full orbit?',
-    task: () => `Press <b>Start</b>, then tap ${kThrust()} for about 0.1 m/s upward.`,
+    task: () => `Press <b>Start</b>, then hold ${kThrust()} for about a second (0.1 m/s) to push upward.`,
     watchText: 'Time is sped up to 120×. Watch one full orbit (93 minutes):',
     watchProgress: () => (s.t - tut.watchT0) / ORBIT,
     explain: `<p><b>Right back where you started.</b> An up or down burn doesn't change how long your orbit takes, only its shape, which becomes a slight oval. So after exactly one orbit, you're back at the same spot.</p>
