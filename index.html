@@ -85,6 +85,46 @@
   .compact #panel.open { visibility: visible; transform: none; transition: transform .25s ease; }
   .compact #closePanel { display: block; float: right; position: sticky; top: 0; z-index: 1; }
   .compact #overlay .big { font-size: 22px; }
+
+  /* ---- Tutorial ---- */
+  #tutStart, #ovTut { background: #16301f; border-color: #2f6f45; }
+  #tutStart { width: 100%; margin: 0 0 12px; padding: 8px; }
+  #ovTut { margin-top: 12px; padding: 7px 14px; }
+  #tut { position: absolute; z-index: 6; top: 12px; left: 12px; width: 410px; max-height: calc(100% - 24px);
+    display: flex; flex-direction: column; background: rgba(14,20,28,.95); border: 1px solid var(--line); border-radius: 10px; }
+  #tut.hidden { display: none; }
+  #tutHead { display: flex; align-items: center; gap: 8px; padding: 7px 10px 7px 14px; border-bottom: 1px solid var(--line);
+    color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+  #tutHead span { flex: 1; }
+  #tutHead button { padding: 2px 9px; }
+  #tutBody { padding: 10px 14px 6px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  #tut h3 { margin: 0 0 6px; font-size: 18px; }
+  #tut p { margin: 0 0 8px; }
+  #tut .predict { color: var(--target); }
+  #tut .task { border-left: 3px solid var(--target); padding: 3px 0 3px 10px; margin: 8px 0 4px; }
+  #tut .task.done { border-color: var(--guide); }
+  #tut .task.done::before { content: '✓ Done. '; color: var(--guide); font-weight: 700; }
+  #tutExtra { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+  #tutExtra:empty { display: none; }
+  #tutExtra button.on { border-color: var(--guide); color: var(--guide); }
+  #tutLive { color: var(--dim); font-size: 13px; min-height: 1.3em; font-variant-numeric: tabular-nums; margin: 4px 0; }
+  #tutExplain { border-left: 3px solid var(--guide); padding: 3px 0 3px 10px; margin-top: 10px; }
+  #tutExplain.hidden { display: none; }
+  #tutNav { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--line); }
+  #tutNav .spacer { flex: 1; }
+  #tutNav button.primary { background: #1f6f43; border-color: var(--guide); }
+  #tut.min #tutBody { display: none; }
+  body.tutorial #callout { display: none !important; }
+  .touch #tut { max-height: calc(100% - 115px); }
+  .compact #tut { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+    right: calc(66px + env(safe-area-inset-right)); width: auto; max-height: 50%; }
+  .compact #tut h3 { font-size: 16px; }
+  .compact #tutBody { font-size: 13.5px; padding: 8px 12px 4px; }
+  .compact #tutNav button { padding: 5px 8px; font-size: 14px; }
+  @media (max-height: 500px) {   /* phone in landscape: card down the left side */
+    .compact #tut { right: auto; width: 46%; max-height: calc(100% - 16px); }
+    .touch.compact #tut { max-height: calc(100% - 115px); }
+  }
   .compact #overlay { align-items: flex-end; padding-bottom: calc(120px + env(safe-area-inset-bottom)); }
   @media (max-height: 500px) {   /* phone in landscape: small start box at the bottom, between the touch pads */
     .compact #overlay { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
@@ -97,7 +137,25 @@
 <div id="app">
   <div id="view">
     <canvas id="c"></canvas>
-    <div id="overlay"><div><div class="big" id="ovBig">Proximity Operations Trainer</div><div id="ovSmall"></div></div></div>
+    <div id="overlay"><div><div class="big" id="ovBig">Proximity Operations Trainer</div><div id="ovSmall"></div><button id="ovTut">New to orbits? Take the tutorial</button></div></div>
+    <div id="tut" class="hidden">
+      <div id="tutHead"><span id="tutStep"></span><button id="tutMin" aria-label="Collapse lesson">▾</button><button id="tutExit" aria-label="Leave tutorial">✕</button></div>
+      <div id="tutBody">
+        <h3 id="tutTitle"></h3>
+        <div id="tutIntro"></div>
+        <div id="tutTask" class="task"></div>
+        <div id="tutExtra"></div>
+        <div id="tutLive"></div>
+        <div id="tutExplain" class="hidden"></div>
+      </div>
+      <div id="tutNav">
+        <button id="tutBack">◀ Back</button>
+        <button id="tutPlay">▶ Start</button>
+        <button id="tutRedo" aria-label="Restart lesson">↺</button>
+        <span class="spacer"></span>
+        <button id="tutNext">Skip ▶</button>
+      </div>
+    </div>
     <div class="ctl" id="topBtns">
       <button id="btnPause" aria-label="Pause or resume">▶</button>
       <button id="btnMenu" aria-label="Settings and info">☰</button>
@@ -114,6 +172,7 @@
   <div id="panel">
     <button id="closePanel">✕ Close</button>
     <h1>Proximity Operations Trainer</h1>
+    <button id="tutStart">Take the tutorial: orbital mechanics in 8 short lessons</button>
 
     <div id="callout">
       <div id="instr">—</div>
@@ -257,15 +316,16 @@ const keys = {};
 
 function transferTime() { return parseFloat(ui.tTransfer.value) * ORBIT; }
 
-function restart() {
-  const sc = SCENARIOS.find(o => o.id === ui.scenario.value);
-  const st = sc.make();
+function resetWith(st) {
   s = { x: st.x, y: st.y, vx: st.vx, vy: st.vy, h: st.h, t: 0, dvUsed: 0, thrusting: false };
   waypoint = null; trail = []; trailClock = 0; ended = null; dockTimer = 0; coasting = false; replanNote = 0;
   replan();
   autoZoom();
   paused = true;
-  showOverlay('Ready', `${touchMode ? 'Tap' : 'Press'} <b>${touchMode ? '▶' : 'Space'}</b> to start. Fly to the station and stop within 5 m.`);
+}
+function restart() {
+  resetWith(SCENARIOS.find(o => o.id === ui.scenario.value).make());
+  showOverlay('Ready', `${touchMode ? 'Tap' : 'Press'} <b>${touchMode ? '▶' : 'Space'}</b> to start. Fly to the station and stop within 5 m.`, true);
 }
 
 function replan() { arrivalTime = s.t + transferTime(); coasting = false; }
@@ -324,7 +384,10 @@ function step(simDt) {
   const ty = s.thrusting ? THRUST * Math.sin(rad) : 0;
   for (let i = 0; i < n; i++) {
     rk4(h, tx, ty);
-    if (s.thrusting) s.dvUsed += THRUST * h;
+    if (s.thrusting) {
+      s.dvUsed += THRUST * h;
+      if (tut) { tut.burn.x += tx * h; tut.burn.y += ty * h; }   // what this lesson's burn has done
+    }
     s.t += h;
   }
   trailClock += simDt;
@@ -401,8 +464,21 @@ function fmtTime(t) {
 }
 
 // ---------- Rendering ----------
-const sx = x => W / 2 + x * scale;
-const sy = y => H / 2 - y * scale;
+let OX = 0, OY = 0;          // screen position of the station
+let focus = { x: 0, y: 0 };  // in the tutorial: the point (m) each lesson centres in the free part of the screen
+function freeArea() {        // the part of the view not covered by the lesson card
+  if (!tut) return { x0: 0, y0: 0, w: W, h: H };
+  if (compact && H > W) { const y0 = H * 0.5 + 8, y1 = H - (touchMode ? 110 : 10); return { x0: 0, y0, w: W, h: y1 - y0 }; }
+  if (compact) { const x0 = W * 0.46 + 16; return { x0, y0: 0, w: W - x0 - 66, h: H }; }
+  const x0 = Math.min(W * 0.5, 432); return { x0, y0: 0, w: W - x0, h: H };
+}
+function updateOrigin() {
+  const fa = freeArea(), f = tut ? focus : { x: 0, y: 0 };
+  OX = fa.x0 + fa.w / 2 - f.x * scale;
+  OY = fa.y0 + fa.h / 2 + f.y * scale;
+}
+const sx = x => OX + x * scale;
+const sy = y => OY - y * scale;
 
 function resize() {
   const dpr = window.devicePixelRatio || 1;
@@ -420,31 +496,31 @@ function niceStep(minPx) {
 
 function drawGrid() {
   const step = niceStep(70);
-  const x0 = Math.floor(-W / 2 / scale / step) * step, x1 = W / 2 / scale;
-  const y0 = Math.floor(-H / 2 / scale / step) * step, y1 = H / 2 / scale;
+  const x0 = Math.floor(-OX / scale / step) * step, x1 = (W - OX) / scale;
+  const y0 = Math.floor(-(H - OY) / scale / step) * step, y1 = OY / scale;
   ctx.lineWidth = 1; ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#4b5a6b';
   for (let x = x0; x <= x1; x += step) {
     ctx.strokeStyle = Math.abs(x) < step / 2 ? '#34465a' : '#18212c';
     ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); ctx.stroke();
-    if (Math.abs(x) > step / 2) ctx.fillText(fmtDist(x), sx(x) + 3, H / 2 + 13);
+    if (Math.abs(x) > step / 2) ctx.fillText(fmtDist(x), sx(x) + 3, OY + 13);
   }
   for (let y = y0; y <= y1; y += step) {
     ctx.strokeStyle = Math.abs(y) < step / 2 ? '#34465a' : '#18212c';
     ctx.beginPath(); ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); ctx.stroke();
-    if (Math.abs(y) > step / 2) ctx.fillText(fmtDist(y), W / 2 + 4, sy(y) - 3);
+    if (Math.abs(y) > step / 2) ctx.fillText(fmtDist(y), OX + 4, sy(y) - 3);
   }
   ctx.fillStyle = '#6b7c8f'; ctx.font = '12px system-ui, sans-serif';
-  ctx.textAlign = 'right'; ctx.fillText('+V-bar: direction of orbit →', W - 10, H / 2 - 8);
-  ctx.textAlign = 'left';  ctx.fillText('← behind the station', 10, H / 2 - 8);
+  ctx.textAlign = 'right'; ctx.fillText('+V-bar: direction of orbit →', W - 10, OY - 8);
+  ctx.textAlign = 'left';  ctx.fillText('← behind the station', 10, OY - 8);
   if (compact) {           // top and bottom are covered by overlays: label beside the axis
     ctx.textAlign = 'right';
-    ctx.fillText('↑ away from Earth', W / 2 - 6, H * 0.27);
-    ctx.fillText('↓ toward Earth', W / 2 - 6, H * 0.73);
+    ctx.fillText('↑ away from Earth', OX - 6, OY - H * 0.23);
+    ctx.fillText('↓ toward Earth', OX - 6, OY + H * 0.23);
     ctx.textAlign = 'left';
   } else {
     ctx.textAlign = 'center';
-    ctx.fillText('↑ +R-bar: away from Earth', W / 2, 18);
-    ctx.fillText('↓ toward Earth', W / 2, H - 10);
+    ctx.fillText('↑ +R-bar: away from Earth', OX, 18);
+    ctx.fillText('↓ toward Earth', OX, H - 10);
     ctx.textAlign = 'left';
   }
 }
@@ -526,8 +602,8 @@ function drawDial(g) {
   const R = compact ? 40 : 52;
   let cx, cy;
   const tb = ui.topBtns;
-  if (tb.offsetParent && compact && W < 600) {           // phone portrait: below the buttons
-    cx = W - 14 - R; cy = tb.offsetTop + tb.offsetHeight + 14 + R;
+  if (compact && H > W) {                                // phone portrait: bottom-right, above the thrust button
+    cx = W - 14 - R; cy = H - (touchMode ? 124 : 24) - 44 - R;
   } else if (tb.offsetParent) {                           // to the left of the buttons
     cx = tb.offsetLeft - 16 - R; cy = tb.offsetTop + R + 4;
   } else {                                                // desktop: top-right corner
@@ -590,6 +666,7 @@ function drawDial(g) {
 }
 
 function draw(g) {
+  updateOrigin();
   ctx.clearRect(0, 0, W, H);
   drawGrid();
 
@@ -700,7 +777,11 @@ function headingName(h) {
   return names[Math.round(h / 45) % 8];
 }
 
-function showOverlay(big, small) { ui.ovBig.textContent = big; ui.ovSmall.innerHTML = small; ui.overlay.classList.remove('hidden'); }
+function showOverlay(big, small, offerTutorial = false) {
+  ui.ovBig.textContent = big; ui.ovSmall.innerHTML = small;
+  $('ovTut').style.display = offerTutorial ? '' : 'none';
+  ui.overlay.classList.remove('hidden');
+}
 function hideOverlay() { ui.overlay.classList.add('hidden'); }
 
 // ---------- Main loop ----------
@@ -727,6 +808,7 @@ function frame(ts) {
   }
   const g = guidance();
   g.coasting = coasting;
+  if (tut) tutorialTick(g);
   draw(g);
   updatePanel(g);
   requestAnimationFrame(frame);
@@ -740,7 +822,7 @@ window.addEventListener('keydown', e => {
   if (KEYMAP[k]) { keys[KEYMAP[k]] = true; e.preventDefault(); return; }
   if (k === ' ') { e.preventDefault(); togglePause(); }
   else if (k === 'p') replan();
-  else if (k === 'r') restart();
+  else if (k === 'r') tut ? loadLesson(tut.i) : restart();
   else if (k === 'escape') { waypoint = null; replan(); }
   else if (k === '+' || k === '=') scale *= 1.25;
   else if (k === '-' || k === '_') scale /= 1.25;
@@ -754,6 +836,7 @@ window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; }
 
 function togglePause() {
   if (ended) return;
+  if (tut) { paused = !paused; hideOverlay(); return; }
   paused = !paused;
   paused ? showOverlay('Paused', `${touchMode ? 'Tap' : 'Press'} <b>${touchMode ? '▶' : 'Space'}</b> to resume.`) : hideOverlay();
 }
@@ -763,7 +846,7 @@ function zoomBy(f) { scale = Math.min(50, Math.max(0.01, scale * f)); }
 // Tap / click sets a waypoint (tap the station to clear it); two fingers pinch-zoom
 function setWaypointAt(clientX, clientY) {
   const r = canvas.getBoundingClientRect();
-  const wx = (clientX - r.left - W / 2) / scale, wy = -(clientY - r.top - H / 2) / scale;
+  const wx = (clientX - r.left - OX) / scale, wy = -(clientY - r.top - OY) / scale;
   const clearPx = touchMode ? 26 : 12;
   waypoint = Math.hypot(wx, wy) < Math.max(CAPTURE_R, clearPx / scale) ? null : { x: wx, y: wy };
   replan();
@@ -797,7 +880,11 @@ canvas.addEventListener('contextmenu', e => { e.preventDefault(); waypoint = nul
 ui.view.addEventListener('wheel', e => { e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 1 / 1.15); }, { passive: false });
 
 // Start / resume overlay: tap or click it
-ui.overlay.addEventListener('click', () => { if (ended) restart(); else togglePause(); });
+ui.overlay.addEventListener('click', e => {
+  if (e.target.id === 'ovTut') { startTutorial(); return; }
+  if (tut) { hideOverlay(); return; }
+  if (ended) restart(); else togglePause();
+});
 
 // Touch buttons: hold to rotate / thrust (works with several fingers at once)
 function bindHold(id, key) {
@@ -836,14 +923,239 @@ window.addEventListener('touchstart', () => {
   if (!touchMode) { touchMode = true; applyLayout(); if (paused && !ended && s.t === 0) restart(); }
 }, { passive: true, once: true });
 
-ui.restart.addEventListener('click', () => { restart(); ui.restart.blur(); });
-ui.scenario.addEventListener('change', () => { restart(); ui.scenario.blur(); });
+ui.restart.addEventListener('click', () => { if (tut) exitTutorial(); else restart(); ui.restart.blur(); });
+ui.scenario.addEventListener('change', () => { if (tut) exitTutorial(); else restart(); ui.scenario.blur(); });
 ui.warp.addEventListener('change', () => { warp = parseInt(ui.warp.value, 10); ui.warp.blur(); });
-ui.tTransfer.addEventListener('input', () => { updateTLabel(); replan(); });
+ui.tTransfer.addEventListener('input', () => { updateTLabel(); replan(); if (tut) tut.tried.add(ui.tTransfer.value); });
 function updateTLabel() {
   const f = parseFloat(ui.tTransfer.value);
   ui.tLabel.textContent = `${(f * ORBIT / 60).toFixed(0)} min (${f.toFixed(2)} orbit)`;
 }
+
+// ---------- Tutorial ----------
+// Each lesson: a starting state, which overlays to show, a "predict" question, a task, and an
+// explanation revealed once the task is done. Tasks are either "watch" (progress() reaches 1),
+// a burn in a given direction followed by watching (watchProgress() reaches 1), or done(g).
+let tut = null;
+const kThrust = () => touchMode ? '<b>THRUST</b>' : '<b>W</b> (or ↑)';
+const kTurn = () => touchMode ? '<b>⟲</b> / <b>⟳</b>' : '<b>A</b> / <b>D</b>';
+const parked = x => () => ({ x, y: 0, vx: 0, vy: 0, h: 0 });
+const pct = v => Math.round(100 * Math.min(1, Math.max(0, v)));
+
+const LESSONS = [
+  {
+    title: 'Riding along with the station',
+    setup: parked(-300), focus: { x: -150, y: 0 }, fit: 260, warp: 30,
+    show: { coast: true },
+    intro: () => `<p>You and the space station are both in orbit, falling around the Earth at about 28,000 km/h, once every 93 minutes.</p>
+      <p>This view rides along with the station, so it stays in the middle. <b>Right</b> is the direction you're both flying, and <b>up</b> is away from Earth. You're 300 m behind it, in exactly the same orbit.</p>`,
+    predict: 'If you do nothing, will the gap grow, shrink, or stay the same?',
+    task: () => 'Press <b>Start</b> and watch for a while. Time runs 30× faster than real life.',
+    progress: () => s.t / (0.1 * ORBIT),
+    explain: `<p><b>Nothing changes.</b> Same orbit means the same speed, so the gap stays put.</p>
+      <p>This line through the station is called the <b>V-bar</b>. Anywhere on it you can park for free, with no fuel at all.</p>`,
+  },
+  {
+    title: 'Lower is faster',
+    setup: () => ({ x: -200, y: -80, vx: 1.5 * N * 80, vy: 0, h: 0 }), focus: { x: -75, y: -40 }, fit: 220, warp: 60,
+    show: { coast: true },
+    intro: () => `<p>Now you start 80 m <b>below</b> the station, in a circular orbit of your own. It's a slightly smaller circle than the station's.</p>
+      <p>The <span style="color:var(--coast)">orange dashed line</span> shows where you'll coast if you don't touch the controls.</p>`,
+    predict: 'Will you fall behind the station, or pull ahead of it?',
+    task: () => 'Press <b>Start</b> and watch until you pass the station.',
+    progress: () => (s.x + 200) / 250,
+    explain: `<p><b>You overtook it without firing a thruster.</b> Closer to Earth, gravity pulls harder, so a lower orbit must go faster to stay up, and it has a shorter way to go around.</p>
+      <p><b>Lower is faster, and higher is slower.</b> Almost everything else in this tutorial follows from that one rule.</p>`,
+  },
+  {
+    title: 'Speeding up slows you down',
+    setup: parked(-300), focus: { x: -600, y: 150 }, fit: 720, warp: 10, watchWarp: 60,
+    show: { coast: true, preview: true },
+    burn: { dir: [1, 0] },
+    intro: () => `<p>You're back in free parking, 300 m behind. Your nose points straight at the station, so the obvious move is to thrust toward it.</p>
+      <p>The <span style="color:var(--preview)">purple dotted line</span> shows where a small push in the direction you're pointing would take you.</p>`,
+    predict: 'Look at the purple line before you thrust. Is that what you expected?',
+    task: () => `Press <b>Start</b>, then tap ${kThrust()} for a short burn of about 0.1 m/s toward the station.`,
+    watchText: 'Time is sped up to 60×. Watch for half an orbit:',
+    watchProgress: () => (s.t - tut.watchT0) / (0.5 * ORBIT),
+    explain: `<p><b>You went up, and fell further behind.</b> Speeding up raised your orbit, and higher orbits are slower. After a full orbit you'd be back at the same height, but about 1.7 km further behind for every 0.1 m/s you burned.</p>
+      <p>Thrusting straight at the target is the classic beginner's mistake in orbit. A burn forward along the orbit is called <b>prograde</b>, and a burn backward is <b>retrograde</b>.</p>`,
+  },
+  {
+    title: 'Slow down to catch up',
+    setup: parked(-600), focus: { x: -300, y: -170 }, fit: 400, warp: 10, watchWarp: 60,
+    show: { coast: true, preview: true },
+    burn: { dir: [-1, 0] },
+    intro: () => `<p>The station is 600 m ahead. If speeding up makes you fall back, what happens if you do the opposite?</p>`,
+    predict: 'If you burn backward, away from the station, where will you go?',
+    task: () => `Press <b>Start</b>. Turn around with ${kTurn()} until you point away from the station, and watch the purple line change as you turn. Then tap ${kThrust()} for about 0.1 m/s.`,
+    watchText: 'Time is sped up to 60×. Watch until you reach the station:',
+    watchProgress: () => (s.x - tut.watchX0) / (0 - tut.watchX0),
+    explain: `<p><b>Braking dropped you into a lower, faster orbit, and you caught up.</b> In orbit, to chase something you slow down, and to back away you speed up.</p>
+      <p>Spacecraft heading to the space station do exactly this to catch it. It's called <b>phasing</b>, and it can take a day or more of laps.</p>`,
+  },
+  {
+    title: 'Push up, come back around',
+    setup: () => ({ x: -150, y: 0, vx: 0, vy: 0, h: 90 }), focus: { x: -240, y: 0 }, fit: 230, warp: 10, watchWarp: 120,
+    show: { coast: true, preview: true, timing: true },
+    burn: { dir: [0, 1] },
+    intro: () => `<p>Now try a burn straight up, away from Earth. You're already pointing up. Look at the purple line: it's a loop.</p>
+      <p>The dots along the paths mark every ⅛ of an orbit, about 12 minutes each. The dial in the corner shows the station going round the Earth.</p>`,
+    predict: 'Where do you think you\'ll be after one full orbit?',
+    task: () => `Press <b>Start</b>, then tap ${kThrust()} for about 0.1 m/s upward.`,
+    watchText: 'Time is sped up to 120×. Watch one full orbit (93 minutes):',
+    watchProgress: () => (s.t - tut.watchT0) / ORBIT,
+    explain: `<p><b>Right back where you started.</b> An up or down burn doesn't change how long your orbit takes, only its shape, which becomes a slight oval. So after exactly one orbit, you're back at the same spot.</p>
+      <p>That makes up and down burns the safe choice for an <b>abort</b>. If something goes wrong near the station, you loop away and come back to a safe point instead of drifting off.</p>`,
+  },
+  {
+    title: 'Why the V-bar is special',
+    setup: () => ({ x: 0, y: 120, vx: 0, vy: 0, h: 270 }), focus: { x: -330, y: 300 }, fit: 420, warp: 60,
+    show: { coast: true },
+    intro: () => `<p>You're 120 m directly above the station, holding perfectly still relative to it. At least for the moment.</p>`,
+    predict: 'If you don\'t thrust, will you stay put?',
+    task: () => 'Press <b>Start</b> and watch.',
+    progress: () => s.t / (0.3 * ORBIT),
+    explain: `<p><b>You drifted away: up, then backward.</b> Keeping level with the station up here means flying a little too fast for your height, so you climb. Then, since higher is slower, you fall behind.</p>
+      <p>Only on the V-bar, in the station's own orbit, can you park for free. Anywhere else, holding position costs fuel the whole time. That's why real approaches pause at <b>hold points</b> on the V-bar.</p>`,
+  },
+  {
+    title: 'Time is fuel',
+    setup: parked(-500), focus: { x: -250, y: -60 }, fit: 340, warp: 30, transfer: 0.25,
+    show: { guide: true, coast: true, timing: true },
+    intro: () => `<p>Now the <span style="color:var(--guide)">green line</span> plans a path to the station that takes a chosen time. It needs one burn to set off and one to stop when you arrive.</p>
+      <p>The dial shows the same trip as a green arc around the Earth. The blue band is Earth's shadow, where it's night.</p>`,
+    predict: 'Will a quicker trip cost more fuel, or less?',
+    task: () => 'Pick at least three different trip times and compare the fuel each plan needs. You don\'t need to press Start.',
+    extra: () => [0.1, 0.25, 0.5, 0.7].map(f => `<button data-f="${f}">${f} orbit</button>`).join(''),
+    done: () => tut.tried.size >= 3,
+    live: g => {
+      const T = Math.max(g.tgo, T_FINAL);
+      const arrive = propagate(s.x, s.y, g.vreq.vx, g.vreq.vy, T);
+      const total = Math.hypot(g.dvx, g.dvy) + Math.hypot(arrive.vx, arrive.vy);
+      return `This plan: ${(T / ORBIT).toFixed(2)} orbit (${Math.round(T / 60)} min) · fuel needed: <b style="color:var(--text)">${total.toFixed(2)} m/s</b> · tried ${Math.min(3, tut.tried.size)}/3`;
+    },
+    explain: `<p><b>Patience saves fuel.</b> From here, a dash of 0.1 orbit costs about 1.9 m/s, while a half-orbit trip costs about 0.3 m/s, roughly seven times less. Let orbital mechanics do the work and the trip is nearly free.</p>
+      <p>That's one reason real dockings take hours instead of minutes.</p>`,
+  },
+  {
+    title: 'Your first rendezvous',
+    setup: () => ({ x: -700, y: -80, vx: 1.5 * N * 80, vy: 0, h: 0 }), focus: { x: -350, y: -60 }, fit: 440, warp: 30, transfer: 0.25,
+    show: { guide: true, coast: true, preview: true, timing: true },
+    intro: () => `<p>Time to put it together. Follow the guidance: turn until you point along the <span style="color:var(--guide)">green arrow</span>, thrust until the arrow shrinks away, then coast. Near the station it will ask you to brake.</p>
+      <p>Stop within 5 m of the station and hold still for a minute to dock.</p>`,
+    task: () => 'Press <b>Start</b> and follow the guidance.',
+    done: () => ended === 'docked',
+    live: g => `<b style="color:var(--text)">${g.instr}</b>: ${g.detail}`,
+    explain: `<p><b>Docked!</b> You flew a two-burn transfer: one burn to set off on the right curved path, and one to stop at the end. Real spacecraft use the same logic.</p>
+      <p>Choose <b>Finish</b> to fly the other scenarios. Try setting a waypoint on the V-bar first, like a real hold point.</p>`,
+  },
+];
+
+function setShow(sh) {
+  ui.showGuide.checked = !!sh.guide; ui.showCoast.checked = !!sh.coast; ui.showPreview.checked = !!sh.preview;
+  ui.showTiming.checked = !!sh.timing; ui.showVel.checked = !!sh.vel;
+}
+function setWarp(w) { warp = w; ui.warp.value = w; }
+function setTransfer(f) { ui.tTransfer.value = f; updateTLabel(); }
+
+function startTutorial() {
+  tut = { i: 0 };
+  document.body.classList.add('tutorial');
+  ui.panel.classList.remove('open');
+  ui.practice.checked = true;
+  $('tut').classList.remove('hidden', 'min');
+  loadLesson(0);
+}
+function exitTutorial() {
+  tut = null;
+  document.body.classList.remove('tutorial');
+  $('tut').classList.add('hidden');
+  setShow({ guide: true, coast: true, preview: true, timing: true });
+  ui.practice.checked = false;
+  setWarp(30); setTransfer(0.25);
+  restart();
+}
+function loadLesson(i) {
+  const L = LESSONS[i];
+  Object.assign(tut, { i, phase: 'todo', burn: { x: 0, y: 0 }, watchT0: 0, watchX0: 0, tried: new Set() });
+  setShow(L.show); setWarp(L.warp);
+  if (L.transfer) setTransfer(L.transfer);
+  const st = L.setup();
+  resetWith(st);
+  focus = L.focus || { x: st.x / 2, y: st.y / 2 };
+  const fa = freeArea();
+  scale = Math.min(fa.w, fa.h) * 0.5 / L.fit;
+  hideOverlay();
+  $('tutStep').textContent = `Lesson ${i + 1} of ${LESSONS.length}`;
+  $('tutTitle').textContent = L.title;
+  $('tutIntro').innerHTML = L.intro() + (L.predict ? `<p class="predict"><b>Predict:</b> ${L.predict}</p>` : '');
+  $('tutTask').innerHTML = L.task();
+  $('tutExtra').innerHTML = L.extra ? L.extra() : '';
+  $('tutExplain').innerHTML = L.explain;
+  $('tutBody').scrollTop = 0;
+  $('tutBack').style.visibility = i ? 'visible' : 'hidden';
+}
+
+// Lay description of a burn's direction
+function layDir(dx, dy) {
+  return Math.abs(dx) >= Math.abs(dy) ? (dx > 0 ? 'mostly forward' : 'mostly backward') : (dy > 0 ? 'mostly up' : 'mostly down');
+}
+
+function tutorialTick(g) {
+  const L = LESSONS[tut.i];
+  const m = Math.hypot(tut.burn.x, tut.burn.y);
+  if (tut.phase === 'todo') {
+    if (L.burn) {
+      const along = m ? (tut.burn.x * L.burn.dir[0] + tut.burn.y * L.burn.dir[1]) / m : 0;
+      if (!s.thrusting && m >= 0.08 && along > 0.8) {
+        tut.phase = 'watch'; tut.watchT0 = s.t; tut.watchX0 = s.x; setWarp(L.watchWarp);
+      }
+    } else if (L.done ? L.done(g) : L.progress() >= 1) tut.phase = 'done';
+  } else if (tut.phase === 'watch' && L.watchProgress() >= 1) tut.phase = 'done';
+
+  // Live line
+  let live = '';
+  if (L.live) live = L.live(g);
+  else if (tut.phase === 'watch') live = `${L.watchText} ${pct(L.watchProgress())}%`;
+  else if (tut.phase === 'todo' && L.burn) {
+    live = `Burned so far: ${m.toFixed(2)} m/s${m > 0.005 ? ', ' + layDir(tut.burn.x, tut.burn.y) : ''}`;
+    if (m >= 0.08 && !s.thrusting) live += '. That\'s not quite the direction asked for. Press ↺ to try again.';
+    else if (m > 0.3) live += '. That\'s plenty.';
+  } else if (tut.phase === 'todo' && s.t > 0) live = `Watching: ${pct(L.progress())}%`;
+  if (tut.liveHTML !== live) { $('tutLive').innerHTML = live; tut.liveHTML = live; }
+
+  const done = tut.phase === 'done';
+  $('tutTask').classList.toggle('done', done);
+  $('tutExplain').classList.toggle('hidden', !done);
+  if (done && !tut.shownDone) { tut.shownDone = true; $('tutExplain').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  if (!done) tut.shownDone = false;
+  const last = tut.i === LESSONS.length - 1;
+  const next = done ? (last ? 'Finish ✓' : 'Next ▶') : (last ? 'Leave' : 'Skip ▶');
+  const nextBtn = $('tutNext');
+  if (nextBtn.textContent !== next) nextBtn.textContent = next;
+  nextBtn.classList.toggle('primary', done);
+  const play = ended ? '▶ Start' : paused ? (s.t > 0 ? '▶ Resume' : '▶ Start') : '⏸ Pause';
+  if ($('tutPlay').textContent !== play) $('tutPlay').textContent = play;
+  $('tutExtra').querySelectorAll('button').forEach(b => b.classList.toggle('on', tut.tried.has(b.dataset.f)));
+}
+
+$('tutStart').addEventListener('click', startTutorial);
+$('tutExit').addEventListener('click', exitTutorial);
+$('tutMin').addEventListener('click', () => {
+  const min = $('tut').classList.toggle('min');
+  $('tutMin').textContent = min ? '▴' : '▾';
+});
+$('tutBack').addEventListener('click', () => { if (tut.i > 0) loadLesson(tut.i - 1); });
+$('tutRedo').addEventListener('click', () => loadLesson(tut.i));
+$('tutPlay').addEventListener('click', () => togglePause());
+$('tutNext').addEventListener('click', () => { if (tut.i < LESSONS.length - 1) loadLesson(tut.i + 1); else exitTutorial(); });
+$('tutExtra').addEventListener('click', e => {
+  const f = e.target.dataset && e.target.dataset.f;
+  if (!f) return;
+  setTransfer(f); replan(); tut.tried.add(ui.tTransfer.value);
+});
+for (const b of ['tutBack', 'tutPlay', 'tutRedo', 'tutNext', 'tutMin', 'tutExit']) $(b).addEventListener('mouseup', e => e.currentTarget.blur());
 
 applyLayout();
 new ResizeObserver(() => resize()).observe(ui.view);

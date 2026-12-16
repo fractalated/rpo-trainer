@@ -10,6 +10,11 @@ the station and you rise and fall behind; drop lower and you drift ahead.
 
 ## Features
 
+- **Tutorial** – eight short hands-on lessons in orbital mechanics for beginners: riding along with the
+  station, lower is faster, why thrusting at the target backfires, braking to catch up, radial loops and safe
+  aborts, why only the V-bar is free parking, trading time for fuel, and a first guided docking. Each lesson
+  asks you to predict, try it, then explains what happened.
+
 - **Guidance** – solves the CW equations for the burn that reaches the target in a chosen transfer time,
   then tells you which way to rotate, how long to thrust, and when to coast.
 - **Coast path** – where you'll drift over the next orbit if you do nothing.
