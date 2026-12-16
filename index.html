@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proximity Operations Trainer</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121821; --line: #263241; --text: #d7e0ea; --dim: #8696a8;
+    --ship: #5fd3ff; --guide: #4cf08a; --coast: #ffb347; --preview: #c792ff; --target: #ffe066; --warn: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #app { display: grid; grid-template-columns: 1fr 320px; height: 100vh; }
+  #view { position: relative; overflow: hidden; }
+  canvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+  #panel { background: var(--panel); border-left: 1px solid var(--line); padding: 14px 16px 24px; overflow-y: auto; }
+  h1 { font-size: 17px; margin: 0 0 10px; letter-spacing: .02em; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim); margin: 18px 0 6px; font-weight: 600; }
+  #callout { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #0e141c; }
+  #instr { font-size: 22px; font-weight: 700; letter-spacing: .03em; }
+  #instr.coast { color: var(--coast); } #instr.rotate { color: var(--target); }
+  #instr.thrust { color: var(--guide); } #instr.done { color: var(--guide); } #instr.warn { color: var(--warn); }
+  #detail { color: var(--dim); margin-top: 2px; min-height: 2.9em; }
+  #dvbar { height: 6px; background: #1d2632; border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  #dvbar > div { height: 100%; width: 0; background: var(--guide); transition: width .1s; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  td { padding: 2px 0; } td:last-child { text-align: right; }
+  td:first-child { color: var(--dim); }
+  label { display: flex; align-items: center; gap: 8px; margin: 4px 0; cursor: pointer; }
+  select, button { background: #1a2330; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font: inherit; }
+  button { cursor: pointer; } button:hover { border-color: var(--dim); }
+  .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+  .row > select { flex: 1; }
+  input[type=range] { width: 100%; }
+  .sw { display: inline-block; width: 18px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .keys td:first-child { color: var(--text); font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: nowrap; padding-right: 10px; }
+  .keys td:last-child { text-align: left; color: var(--dim); }
+  .note { color: var(--dim); font-size: 13px; }
+  .note b { color: var(--text); font-weight: 600; }
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  #overlay > div { background: rgba(11,15,20,.88); border: 1px solid var(--line); border-radius: 10px; padding: 18px 26px; text-align: center; max-width: 440px; }
+  #overlay .big { font-size: 26px; font-weight: 700; margin-bottom: 6px; }
+  #overlay.hidden { display: none; }
+  @media (max-width: 1000px) { #app { grid-template-columns: 1fr 260px; } #instr { font-size: 18px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="view">
+    <canvas id="c"></canvas>
+    <div id="overlay"><div><div class="big" id="ovBig">Proximity Operations Trainer</div><div id="ovSmall">Press <b>Space</b> to start. Fly to the station and stop within 5 m.</div></div></div>
+  </div>
+
+  <div id="panel">
+    <h1>Proximity Operations Trainer</h1>
+
+    <div id="callout">
+      <div id="instr">—</div>
+      <div id="detail"></div>
+      <div id="dvbar"><div></div></div>
+    </div>
+
+    <h2>Readouts</h2>
+    <table>
+      <tr><td>Mode</td><td id="rMode">—</td></tr>
+      <tr><td>Range to target</td><td id="rRange">—</td></tr>
+      <tr><td>Closing speed</td><td id="rClose">—</td></tr>
+      <tr><td>Velocity (along, radial)</td><td id="rVel">—</td></tr>
+      <tr><td>Heading</td><td id="rHead">—</td></tr>
+      <tr><td>Planned arrival in</td><td id="rTgo">—</td></tr>
+      <tr><td>Δv used</td><td id="rFuel">—</td></tr>
+      <tr><td>Mission time</td><td id="rTime">—</td></tr>
+    </table>
+
+    <h2>Scenario</h2>
+    <div class="row">
+      <select id="scenario"></select>
+      <button id="restart">Restart</button>
+    </div>
+    <label><input type="checkbox" id="practice"> Practice mode (unlimited Δv)</label>
+
+    <h2>Guidance</h2>
+    <label>Transfer time: <b id="tLabel"></b></label>
+    <input type="range" id="tTransfer" min="0.10" max="0.70" step="0.05" value="0.25">
+    <div class="row"><span>Time warp</span>
+      <select id="warp">
+        <option value="1">1×</option><option value="5">5×</option><option value="10">10×</option>
+        <option value="30" selected>30×</option><option value="60">60×</option><option value="120">120×</option>
+      </select>
+    </div>
+
+    <h2>Show</h2>
+    <label><input type="checkbox" id="showGuide" checked><span class="sw" style="background:var(--guide)"></span>Guidance arrow + planned path</label>
+    <label><input type="checkbox" id="showCoast" checked><span class="sw" style="background:var(--coast)"></span>Coast path (if you do nothing)</label>
+    <label><input type="checkbox" id="showPreview" checked><span class="sw" style="background:var(--preview)"></span>Burn preview (0.1 m/s where you point)</label>
+    <label><input type="checkbox" id="showVel"><span class="sw" style="background:var(--ship)"></span>Velocity vector</label>
+
+    <h2>Controls</h2>
+    <table class="keys">
+      <tr><td>A / ←</td><td>Rotate counter-clockwise ⟲</td></tr>
+      <tr><td>D / →</td><td>Rotate clockwise ⟳</td></tr>
+      <tr><td>W / ↑</td><td>Thrust</td></tr>
+      <tr><td>Space</td><td>Pause / resume</td></tr>
+      <tr><td>P</td><td>Re-plan the transfer from here</td></tr>
+      <tr><td>Click</td><td>Set a waypoint (hold point)</td></tr>
+      <tr><td>Esc / right-click</td><td>Clear waypoint, target the station</td></tr>
+      <tr><td>+ / − / wheel</td><td>Zoom</td></tr>
+      <tr><td>[ / ]</td><td>Slower / faster time warp</td></tr>
+      <tr><td>R</td><td>Restart scenario</td></tr>
+    </table>
+
+    <h2>Rules of thumb</h2>
+    <div class="note">
+      <p><b>The view.</b> The station is at the centre. Right is the direction the station is orbiting (+V-bar). Up is away from Earth (+R-bar).</p>
+      <p><b>Lower is faster.</b> If you are below the station you drift ahead of it. Above it, you drift behind.</p>
+      <p><b>Push forward, end up behind.</b> A prograde burn raises you, and higher orbits are slower, so after a moment you start falling back.</p>
+      <p><b>Push up, loop back.</b> A radial burn makes a loop that returns near your start point one orbit later. This is the safest kind of manoeuvre.</p>
+      <p><b>The V-bar is a parking spot.</b> Anywhere straight ahead of or behind the station, you can sit still for free. Anywhere else costs fuel to hold position.</p>
+      <p>Watch the purple burn preview while you rotate. It shows what a small push in that direction would do.</p>
+    </div>
+
+    <h2>Physics</h2>
+    <div class="note">
+      <p>Motion follows the Clohessy–Wiltshire (Hill) equations for a station in a circular, ISS-like orbit (period 92.7 min). Here x is along-track and y is radial:</p>
+      <p style="font-family:ui-monospace,Menlo,monospace;color:var(--text)">ẍ = −2n·ẏ<br>ÿ = 3n²·y + 2n·ẋ</p>
+      <p>The guidance solves the CW equations for the velocity that coasts you to the target in the chosen transfer time. The arrow shows the difference between that velocity and yours. Thrust along the arrow until it shrinks to nothing, then coast.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+// ---------- Constants ----------
+const ORBIT = 5562;               // s, ISS-like orbital period
+const N = 2 * Math.PI / ORBIT;    // rad/s, mean motion
+const THRUST = 0.02;              // m/s^2 (sim time)
+const TURN_RATE = 150;            // deg per real second
+const DV_BUDGET = 10;             // m/s
+const T_FINAL = 150;              // s: final-approach time constant
+const CAPTURE_R = 5, CAPTURE_V = 0.05, DOCK_HOLD = 60;
+const PREVIEW_DV = 0.1;           // m/s nudge for the burn preview
+const WARPS = [1, 5, 10, 30, 60, 120];
+
+// ---------- DOM ----------
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+const ui = {
+  instr: $('instr'), detail: $('detail'), dvbar: document.querySelector('#dvbar > div'),
+  mode: $('rMode'), range: $('rRange'), close: $('rClose'), vel: $('rVel'), head: $('rHead'),
+  tgo: $('rTgo'), fuel: $('rFuel'), time: $('rTime'),
+  scenario: $('scenario'), restart: $('restart'), practice: $('practice'),
+  tTransfer: $('tTransfer'), tLabel: $('tLabel'), warp: $('warp'),
+  showGuide: $('showGuide'), showCoast: $('showCoast'), showPreview: $('showPreview'), showVel: $('showVel'),
+  overlay: $('overlay'), ovBig: $('ovBig'), ovSmall: $('ovSmall'),
+};
+
+// ---------- Scenarios ----------
+// State: x = along-track (m, + = ahead of station), y = radial (m, + = away from Earth)
+// "Natural drift" for a circular orbit at height y: vx = -1.5 n y
+const SCENARIOS = [
+  { id: 'vbar',  name: 'Parked behind on V-bar (400 m)',   make: () => ({ x: -400, y: 0, vx: 0, vy: 0, h: 0 }) },
+  { id: 'below', name: 'Below and behind, drifting in',    make: () => { const y = -80; return { x: -700, y, vx: -1.5 * N * y, vy: 0, h: 0 }; } },
+  { id: 'above', name: 'Above and ahead, drifting back',   make: () => { const y = 60;  return { x: 500, y, vx: -1.5 * N * y, vy: 0, h: 180 }; } },
+  { id: 'rbar',  name: 'Directly below (R-bar, 250 m)',    make: () => { const y = -250; return { x: 0, y, vx: -1.5 * N * y, vy: 0, h: 90 }; } },
+  { id: 'rand',  name: 'Random',                           make: () => {
+      const a = Math.random() * 2 * Math.PI, d = 250 + Math.random() * 400;
+      const x = d * Math.cos(a), y = 0.4 * d * Math.sin(a);
+      return { x, y, vx: -1.5 * N * y + (Math.random() - 0.5) * 0.2, vy: (Math.random() - 0.5) * 0.2, h: Math.random() * 360 };
+  } },
+];
+for (const s of SCENARIOS) ui.scenario.add(new Option(s.name, s.id));
+
+// ---------- State ----------
+let s, waypoint = null, arrivalTime = 0, trail = [], trailClock = 0;
+let paused = true, ended = null, dockTimer = 0, coasting = false, replanNote = 0;
+let scale = 1, W = 0, H = 0, last = 0, warp = 30;
+const keys = {};
+
+function transferTime() { return parseFloat(ui.tTransfer.value) * ORBIT; }
+
+function restart() {
+  const sc = SCENARIOS.find(o => o.id === ui.scenario.value);
+  const st = sc.make();
+  s = { x: st.x, y: st.y, vx: st.vx, vy: st.vy, h: st.h, t: 0, dvUsed: 0, thrusting: false };
+  waypoint = null; trail = []; trailClock = 0; ended = null; dockTimer = 0; coasting = false; replanNote = 0;
+  replan();
+  autoZoom();
+  paused = true;
+  showOverlay('Ready', 'Press <b>Space</b> to start. Fly to the station and stop within 5 m.');
+}
+
+function replan() { arrivalTime = s.t + transferTime(); coasting = false; }
+
+function autoZoom() {
+  const d = Math.max(80, Math.hypot(s.x, s.y));
+  scale = Math.min(W, H) * 0.38 / d;
+}
+
+// ---------- Physics ----------
+// Hill / CW equations, x along-track, y radial:
+//   ax = -2n vy + thrust_x
+//   ay = 3n^2 y + 2n vx + thrust_y
+function deriv(x, y, vx, vy, tx, ty) {
+  return [vx, vy, -2 * N * vy + tx, 3 * N * N * y + 2 * N * vx + ty];
+}
+function rk4(dt, tx, ty) {
+  const a = deriv(s.x, s.y, s.vx, s.vy, tx, ty);
+  const b = deriv(s.x + a[0] * dt / 2, s.y + a[1] * dt / 2, s.vx + a[2] * dt / 2, s.vy + a[3] * dt / 2, tx, ty);
+  const c = deriv(s.x + b[0] * dt / 2, s.y + b[1] * dt / 2, s.vx + b[2] * dt / 2, s.vy + b[3] * dt / 2, tx, ty);
+  const d = deriv(s.x + c[0] * dt, s.y + c[1] * dt, s.vx + c[2] * dt, s.vy + c[3] * dt, tx, ty);
+  s.x  += dt / 6 * (a[0] + 2 * b[0] + 2 * c[0] + d[0]);
+  s.y  += dt / 6 * (a[1] + 2 * b[1] + 2 * c[1] + d[1]);
+  s.vx += dt / 6 * (a[2] + 2 * b[2] + 2 * c[2] + d[2]);
+  s.vy += dt / 6 * (a[3] + 2 * b[3] + 2 * c[3] + d[3]);
+}
+
+// Closed-form CW solution: coast from (x0,y0,vx0,vy0) for time t
+function propagate(x0, y0, vx0, vy0, t) {
+  const nt = N * t, sn = Math.sin(nt), cs = Math.cos(nt);
+  return {
+    x:  x0 + 6 * (sn - nt) * y0 + (4 * sn - 3 * nt) / N * vx0 - 2 * (1 - cs) / N * vy0,
+    y:  (4 - 3 * cs) * y0 + 2 * (1 - cs) / N * vx0 + sn / N * vy0,
+    vx: 6 * N * (cs - 1) * y0 + (4 * cs - 3) * vx0 - 2 * sn * vy0,
+    vy: 3 * N * sn * y0 + 2 * sn * vx0 + cs * vy0,
+  };
+}
+
+// Velocity needed now to coast from (x0,y0) to (px,py) in time T
+function solveTransfer(x0, y0, px, py, T) {
+  const nt = N * T, sn = Math.sin(nt), cs = Math.cos(nt);
+  const A = (4 * sn - 3 * nt) / N, B = -2 * (1 - cs) / N;   // x row
+  const C = 2 * (1 - cs) / N,      D = sn / N;              // y row
+  const rx = px - x0 - 6 * (sn - nt) * y0;
+  const ry = py - (4 - 3 * cs) * y0;
+  const det = A * D - B * C;
+  return { vx: (rx * D - B * ry) / det, vy: (A * ry - C * rx) / det };
+}
+
+function step(simDt) {
+  const n = Math.max(1, Math.ceil(simDt / 0.5)), h = simDt / n;
+  const canBurn = ui.practice.checked || s.dvUsed < DV_BUDGET;
+  s.thrusting = keys.thrust && canBurn;
+  const rad = s.h * Math.PI / 180;
+  const tx = s.thrusting ? THRUST * Math.cos(rad) : 0;
+  const ty = s.thrusting ? THRUST * Math.sin(rad) : 0;
+  for (let i = 0; i < n; i++) {
+    rk4(h, tx, ty);
+    if (s.thrusting) s.dvUsed += THRUST * h;
+    s.t += h;
+  }
+  trailClock += simDt;
+  if (trailClock >= 20) {
+    trailClock = 0;
+    trail.push([s.x, s.y]);
+    if (trail.length > 400) trail.shift();
+  }
+}
+
+// ---------- Guidance ----------
+function guidance() {
+  const tgt = waypoint || { x: 0, y: 0 };
+  const dist = Math.hypot(s.x - tgt.x, s.y - tgt.y);
+  let tgo = arrivalTime - s.t;
+  if (tgo < T_FINAL && dist > 60) { replan(); tgo = arrivalTime - s.t; replanNote = 4; }
+  const final = tgo <= T_FINAL;
+  const T = Math.max(tgo, T_FINAL);
+  const vreq = solveTransfer(s.x, s.y, tgt.x, tgt.y, T);
+  const dvx = vreq.vx - s.vx, dvy = vreq.vy - s.vy;
+  const mag = Math.hypot(dvx, dvy);
+  const cmdH = (Math.atan2(dvy, dvx) * 180 / Math.PI + 360) % 360;
+  let err = cmdH - s.h; err = ((err + 540) % 360) - 180;   // (-180, 180]
+
+  // Hysteresis: say "coast" below 0.02 m/s; only ask for a fix again above 0.05 m/s
+  if (mag < 0.02 || (coasting && mag < 0.05)) coasting = true; else coasting = false;
+
+  let instr, cls, detail;
+  const outOfFuel = !ui.practice.checked && s.dvUsed >= DV_BUDGET;
+  const arrived = dist < CAPTURE_R && Math.hypot(s.vx, s.vy) < CAPTURE_V;
+  if (ended === 'docked') {
+    instr = 'DOCKED'; cls = 'done'; detail = `Total Δv ${s.dvUsed.toFixed(2)} m/s. Press R to fly again.`;
+  } else if (outOfFuel) {
+    instr = 'OUT OF Δv'; cls = 'warn'; detail = 'Turn on practice mode or press R to restart.';
+  } else if (coasting) {
+    instr = 'COAST'; cls = 'coast';
+    if (arrived && !waypoint) detail = `Holding at the docking port… ${Math.max(0, DOCK_HOLD - dockTimer).toFixed(0)} s`;
+    else if (arrived) detail = 'Holding at the waypoint. Click somewhere else, or press Esc to target the station.';
+    else if (final) detail = 'Final approach. Small corrections only.';
+    else detail = `On course. Arrive in ${fmtTime(tgo)}. You'll brake on arrival.`;
+  } else if (Math.abs(err) > 6) {
+    instr = err > 0 ? `ROTATE ⟲ ${Math.abs(err).toFixed(0)}°` : `ROTATE ⟳ ${Math.abs(err).toFixed(0)}°`;
+    cls = 'rotate';
+    detail = `${err > 0 ? 'Hold A' : 'Hold D'} to point along the green arrow. Then burn ${mag.toFixed(2)} m/s (${describe(dvx, dvy)}).`;
+  } else {
+    const burnReal = mag / THRUST / warp;
+    instr = 'THRUST'; cls = 'thrust';
+    detail = `Hold W about ${burnReal < 0.15 ? 'a tap' : burnReal.toFixed(1) + ' s'}: ${mag.toFixed(2)} m/s ${describe(dvx, dvy)}.`;
+  }
+  if (keys.thrust && !coasting && Math.abs(err) > 30 && !ended) {
+    detail = `⚠ Thrusting ${Math.abs(err).toFixed(0)}° off the arrow. ` + detail;
+  }
+  if (replanNote > 0) detail = 'Missed the planned arrival. Re-planned from here. ' + detail;
+
+  return { tgt, dist, tgo, final, vreq, dvx, dvy, mag, cmdH, err, instr, cls, detail, arrived };
+}
+
+// Plain-language direction of a Δv vector
+function describe(dx, dy) {
+  const m = Math.hypot(dx, dy);
+  if (m < 1e-9) return '';
+  const fx = dx / m, fy = dy / m;
+  const along = fx > 0 ? 'prograde' : 'retrograde';
+  const radial = fy > 0 ? 'up' : 'down';
+  if (Math.abs(fx) > 0.92) return `mostly ${along}`;
+  if (Math.abs(fy) > 0.92) return `mostly ${radial}`;
+  return Math.abs(fx) > Math.abs(fy) ? `${along}, a bit ${radial}` : `${radial}, a bit ${along}`;
+}
+
+function fmtTime(t) {
+  t = Math.max(0, t);
+  const m = Math.floor(t / 60), sec = Math.floor(t % 60);
+  return `${m}:${String(sec).padStart(2, '0')}`;
+}
+
+// ---------- Rendering ----------
+const sx = x => W / 2 + x * scale;
+const sy = y => H / 2 - y * scale;
+
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  const r = canvas.parentElement.getBoundingClientRect();
+  W = r.width; H = r.height;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function niceStep(minPx) {
+  const raw = minPx / scale, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1, 2, 5, 10]) if (m * p >= raw) return m * p;
+  return 10 * p;
+}
+
+function drawGrid() {
+  const step = niceStep(70);
+  const x0 = Math.floor(-W / 2 / scale / step) * step, x1 = W / 2 / scale;
+  const y0 = Math.floor(-H / 2 / scale / step) * step, y1 = H / 2 / scale;
+  ctx.lineWidth = 1; ctx.font = '11px system-ui, sans-serif'; ctx.fillStyle = '#4b5a6b';
+  for (let x = x0; x <= x1; x += step) {
+    ctx.strokeStyle = Math.abs(x) < step / 2 ? '#34465a' : '#18212c';
+    ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), H); ctx.stroke();
+    if (Math.abs(x) > step / 2) ctx.fillText(fmtDist(x), sx(x) + 3, H / 2 + 13);
+  }
+  for (let y = y0; y <= y1; y += step) {
+    ctx.strokeStyle = Math.abs(y) < step / 2 ? '#34465a' : '#18212c';
+    ctx.beginPath(); ctx.moveTo(0, sy(y)); ctx.lineTo(W, sy(y)); ctx.stroke();
+    if (Math.abs(y) > step / 2) ctx.fillText(fmtDist(y), W / 2 + 4, sy(y) - 3);
+  }
+  ctx.fillStyle = '#6b7c8f'; ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'right'; ctx.fillText('+V-bar: direction of orbit →', W - 10, H / 2 - 8);
+  ctx.textAlign = 'left';  ctx.fillText('← behind the station', 10, H / 2 - 8);
+  ctx.textAlign = 'center';
+  ctx.fillText('↑ +R-bar: away from Earth', W / 2, 18);
+  ctx.fillText('↓ toward Earth', W / 2, H - 10);
+  ctx.textAlign = 'left';
+}
+function fmtDist(m) { return Math.abs(m) >= 1000 ? (m / 1000) + ' km' : m + ' m'; }
+
+function drawStation() {
+  const x = sx(0), y = sy(0);
+  const capPx = Math.max(6, CAPTURE_R * scale);
+  ctx.setLineDash([3, 4]); ctx.strokeStyle = '#ffe06688'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.arc(x, y, capPx, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(x - 9, y - 3, 18, 6);         // truss
+  ctx.fillStyle = '#c9a93a';
+  ctx.fillRect(x - 16, y - 9, 6, 18);        // solar arrays
+  ctx.fillRect(x + 10, y - 9, 6, 18);
+}
+
+function drawPath(points, color, dash, width = 1.5) {
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+  ctx.beginPath();
+  points.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sy(p.y)) : ctx.moveTo(sx(p.x), sy(p.y)));
+  ctx.stroke(); ctx.setLineDash([]);
+}
+
+function samplePath(x, y, vx, vy, T, n = 160) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push(propagate(x, y, vx, vy, T * i / n));
+  return pts;
+}
+
+function arrow(x1, y1, x2, y2, color, width, head = 10) {
+  const a = Math.atan2(y2 - y1, x2 - x1);
+  ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = width;
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2 - Math.cos(a) * head * 0.6, y2 - Math.sin(a) * head * 0.6); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(x2, y2);
+  ctx.lineTo(x2 - head * Math.cos(a - 0.4), y2 - head * Math.sin(a - 0.4));
+  ctx.lineTo(x2 - head * Math.cos(a + 0.4), y2 - head * Math.sin(a + 0.4));
+  ctx.closePath(); ctx.fill();
+}
+
+function drawShip() {
+  const x = sx(s.x), y = sy(s.y), a = -s.h * Math.PI / 180;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+  if (s.thrusting) {
+    ctx.fillStyle = '#ff9f43';
+    ctx.beginPath(); ctx.moveTo(-8, -4); ctx.lineTo(-18 - Math.random() * 8, 0); ctx.lineTo(-8, 4); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#5fd3ff';
+  ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-9, -8); ctx.lineTo(-4, 0); ctx.lineTo(-9, 8); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function draw(g) {
+  ctx.clearRect(0, 0, W, H);
+  drawGrid();
+
+  // Trail
+  ctx.fillStyle = '#5fd3ff';
+  trail.forEach((p, i) => {
+    ctx.globalAlpha = 0.15 + 0.6 * i / trail.length;
+    ctx.beginPath(); ctx.arc(sx(p[0]), sy(p[1]), 1.6, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+
+  // Coast path: one full orbit with no thrust
+  if (ui.showCoast.checked) {
+    const pts = samplePath(s.x, s.y, s.vx, s.vy, ORBIT, 240);
+    drawPath(pts, '#ffb347aa', [6, 5]);
+    for (let k = 1; k <= 3; k++) {         // tick marks every quarter orbit
+      const p = pts[60 * k];
+      ctx.fillStyle = '#ffb347'; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), 3, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+
+  // Burn preview: a small push in the direction the nose points
+  if (ui.showPreview.checked) {
+    const rad = s.h * Math.PI / 180;
+    const pts = samplePath(s.x, s.y, s.vx + PREVIEW_DV * Math.cos(rad), s.vy + PREVIEW_DV * Math.sin(rad), ORBIT, 240);
+    drawPath(pts, '#c792ff99', [2, 4]);
+  }
+
+  drawStation();
+
+  // Waypoint
+  if (waypoint) {
+    const x = sx(waypoint.x), y = sy(waypoint.y);
+    ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(x - 7, y); ctx.lineTo(x + 7, y); ctx.moveTo(x, y - 7); ctx.lineTo(x, y + 7); ctx.stroke();
+    ctx.beginPath(); ctx.arc(x, y, Math.max(6, CAPTURE_R * scale), 0, Math.PI * 2); ctx.stroke();
+  }
+
+  // Guidance: planned path + Δv arrow + rotation arc
+  if (ui.showGuide.checked && !ended) {
+    const T = Math.max(g.tgo, T_FINAL);
+    drawPath(samplePath(s.x, s.y, g.vreq.vx, g.vreq.vy, T, 120), '#4cf08acc', [], 1.5);
+
+    if (!g.coasting && g.mag > 0.005) {
+      const L = Math.min(190, 34 + 70 * Math.sqrt(g.mag / 0.1));
+      const ca = g.cmdH * Math.PI / 180;
+      const x = sx(s.x), y = sy(s.y);
+      arrow(x, y, x + L * Math.cos(ca), y - L * Math.sin(ca), '#4cf08a', 3, 12);
+      ctx.fillStyle = '#4cf08a'; ctx.font = '12px system-ui, sans-serif';
+      ctx.fillText(`Δv ${g.mag.toFixed(2)} m/s`, x + (L + 10) * Math.cos(ca) - 24, y - (L + 10) * Math.sin(ca) + 4);
+
+      // Arc from current heading to the commanded heading
+      if (Math.abs(g.err) > 6) {
+        const r = 30, a0 = -s.h * Math.PI / 180, a1 = a0 - g.err * Math.PI / 180;
+        ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(x, y, r, a0, a1, g.err > 0); ctx.stroke();
+        const tip = { x: x + r * Math.cos(a1), y: y + r * Math.sin(a1) };
+        const tan = a1 + (g.err > 0 ? -Math.PI / 2 : Math.PI / 2);
+        arrow(tip.x - 6 * Math.cos(tan), tip.y - 6 * Math.sin(tan), tip.x, tip.y, '#ffe066', 2, 8);
+      }
+    }
+  }
+
+  // Velocity vector (scaled: 1 m/s = 120 px)
+  if (ui.showVel.checked) {
+    const x = sx(s.x), y = sy(s.y), k = 120;
+    if (Math.hypot(s.vx, s.vy) * k > 6) arrow(x, y, x + s.vx * k, y - s.vy * k, '#5fd3ff', 1.5, 8);
+  }
+
+  drawShip();
+
+  // Scale + time warp in the corner
+  ctx.fillStyle = '#6b7c8f'; ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText(`Time warp ${warp}×   ·   ${paused && !ended ? 'PAUSED' : ''}`, 10, H - 10);
+}
+
+// ---------- Panel ----------
+function updatePanel(g) {
+  ui.instr.textContent = g.instr; ui.instr.className = g.cls;
+  ui.detail.textContent = g.detail;
+  ui.dvbar.style.width = (g.coasting || ended ? 0 : Math.min(100, g.mag / 1.0 * 100)) + '%';
+
+  const rx = s.x - g.tgt.x, ry = s.y - g.tgt.y;
+  const closing = -(rx * s.vx + ry * s.vy) / Math.max(g.dist, 1e-6);
+  ui.mode.textContent = ended === 'docked' ? 'Docked'
+    : g.arrived ? (waypoint ? 'Holding at waypoint' : 'Capture')
+    : g.final ? 'Final approach' : (waypoint ? 'Transfer to waypoint' : 'Transfer to station');
+  ui.range.textContent = g.dist < 1000 ? g.dist.toFixed(1) + ' m' : (g.dist / 1000).toFixed(2) + ' km';
+  ui.close.textContent = (closing >= 0 ? '' : '−') + Math.abs(closing).toFixed(3) + ' m/s' + (closing < 0 ? ' (opening)' : '');
+  ui.vel.textContent = `${s.vx.toFixed(3)}, ${s.vy.toFixed(3)} m/s`;
+  ui.head.textContent = `${s.h.toFixed(0)}° (${headingName(s.h)})`;
+  ui.tgo.textContent = g.final ? '—' : fmtTime(g.tgo);
+  ui.fuel.textContent = ui.practice.checked ? `${s.dvUsed.toFixed(2)} m/s (practice)` : `${s.dvUsed.toFixed(2)} / ${DV_BUDGET} m/s`;
+  ui.time.textContent = fmtTime(s.t);
+}
+function headingName(h) {
+  const names = ['prograde', 'prograde-up', 'up', 'retrograde-up', 'retrograde', 'retrograde-down', 'down', 'prograde-down'];
+  return names[Math.round(h / 45) % 8];
+}
+
+function showOverlay(big, small) { ui.ovBig.textContent = big; ui.ovSmall.innerHTML = small; ui.overlay.classList.remove('hidden'); }
+function hideOverlay() { ui.overlay.classList.add('hidden'); }
+
+// ---------- Main loop ----------
+function frame(ts) {
+  const dtReal = Math.min(0.05, last ? (ts - last) / 1000 : 0); last = ts;
+  if (!paused && !ended) {
+    if (keys.left)  s.h += TURN_RATE * dtReal;
+    if (keys.right) s.h -= TURN_RATE * dtReal;
+    s.h = ((s.h % 360) + 360) % 360;
+    const simDt = dtReal * warp;
+    step(simDt);
+    if (replanNote > 0) replanNote -= dtReal;
+
+    // Docking check (station only)
+    if (!waypoint && Math.hypot(s.x, s.y) < CAPTURE_R && Math.hypot(s.vx, s.vy) < CAPTURE_V) {
+      dockTimer += simDt;
+      if (dockTimer >= DOCK_HOLD) {
+        ended = 'docked'; s.thrusting = false;
+        showOverlay('Docked!', `Mission time ${fmtTime(s.t)} · Δv used ${s.dvUsed.toFixed(2)} m/s<br>Press <b>R</b> to fly again.`);
+      }
+    } else dockTimer = 0;
+  } else {
+    s.thrusting = false;
+  }
+  const g = guidance();
+  g.coasting = coasting;
+  draw(g);
+  updatePanel(g);
+  requestAnimationFrame(frame);
+}
+
+// ---------- Input ----------
+const KEYMAP = { a: 'left', arrowleft: 'left', d: 'right', arrowright: 'right', w: 'thrust', arrowup: 'thrust' };
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') { if (e.key !== ' ') return; e.target.blur(); }
+  const k = e.key.toLowerCase();
+  if (KEYMAP[k]) { keys[KEYMAP[k]] = true; e.preventDefault(); return; }
+  if (k === ' ') {
+    e.preventDefault();
+    if (ended) return;
+    paused = !paused;
+    paused ? showOverlay('Paused', 'Press <b>Space</b> to resume.') : hideOverlay();
+  }
+  else if (k === 'p') replan();
+  else if (k === 'r') restart();
+  else if (k === 'escape') { waypoint = null; replan(); }
+  else if (k === '+' || k === '=') scale *= 1.25;
+  else if (k === '-' || k === '_') scale /= 1.25;
+  else if (k === '[' || k === ']') {
+    const i = WARPS.indexOf(warp) + (k === ']' ? 1 : -1);
+    if (i >= 0 && i < WARPS.length) { warp = WARPS[i]; ui.warp.value = warp; }
+  }
+});
+window.addEventListener('keyup', e => { const k = KEYMAP[e.key.toLowerCase()]; if (k) keys[k] = false; });
+window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+canvas.addEventListener('click', e => {
+  const r = canvas.getBoundingClientRect();
+  const wx = (e.clientX - r.left - W / 2) / scale, wy = -(e.clientY - r.top - H / 2) / scale;
+  waypoint = Math.hypot(wx, wy) < Math.max(CAPTURE_R, 12 / scale) ? null : { x: wx, y: wy };
+  replan();
+});
+canvas.addEventListener('contextmenu', e => { e.preventDefault(); waypoint = null; replan(); });
+canvas.addEventListener('wheel', e => { e.preventDefault(); scale *= e.deltaY < 0 ? 1.15 : 1 / 1.15; }, { passive: false });
+
+ui.restart.addEventListener('click', () => { restart(); ui.restart.blur(); });
+ui.scenario.addEventListener('change', () => { restart(); ui.scenario.blur(); });
+ui.warp.addEventListener('change', () => { warp = parseInt(ui.warp.value, 10); ui.warp.blur(); });
+ui.tTransfer.addEventListener('input', () => { updateTLabel(); replan(); });
+function updateTLabel() {
+  const f = parseFloat(ui.tTransfer.value);
+  ui.tLabel.textContent = `${(f * ORBIT / 60).toFixed(0)} min (${f.toFixed(2)} orbit)`;
+}
+
+window.addEventListener('resize', resize);
+resize();
+updateTLabel();
+restart();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

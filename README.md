@@ -1,0 +1,35 @@
+# Proximity Operations Trainer
+
+A browser simulator for building intuition about spacecraft rendezvous and proximity operations (RPO).
+
+**Play it:** https://fractalated.github.io/rpo-trainer/
+
+You fly a small spacecraft near a space station in a circular, ISS-like orbit. The motion follows the
+Clohessy–Wiltshire (Hill) equations, so orbital mechanics produces the familiar surprises: thrust toward
+the station and you rise and fall behind; drop lower and you drift ahead.
+
+## Features
+
+- **Guidance** – solves the CW equations for the burn that reaches the target in a chosen transfer time,
+  then tells you which way to rotate, how long to thrust, and when to coast.
+- **Coast path** – where you'll drift over the next orbit if you do nothing.
+- **Burn preview** – where a small push in the direction you're pointing would send you.
+- **Waypoints** – click to set a hold point and see which positions are free to hold (the V-bar) and which aren't.
+- Several starting scenarios, adjustable time warp, and a practice mode with unlimited Δv.
+
+## Controls
+
+| Key | Action |
+| --- | --- |
+| A / ← , D / → | Rotate |
+| W / ↑ | Thrust |
+| Space | Pause / resume |
+| P | Re-plan the transfer |
+| Click / Esc | Set / clear waypoint |
+| + / − / wheel | Zoom |
+| [ / ] | Time warp |
+| R | Restart |
+
+## Running locally
+
+It's a single self-contained file: open `index.html` in any browser.
